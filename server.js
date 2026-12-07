@@ -1,42 +1,37 @@
 import http from "node:http";
-
-const PORT = Number(process.env.PORT || 3000);
-const HOST = "0.0.0.0";
-
-const server = http.createServer((req, res) => {
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Access-Control-Allow-Origin", process.env.ALLOWED_ORIGIN || "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-
-  if (req.method === "OPTIONS") {
-    res.writeHead(204);
-    return res.end();
-  }
-
-  if (req.method === "GET" && req.url === "/health") {
-    res.writeHead(200);
-    return res.end(JSON.stringify({
-      ok: true,
-      service: "NusHost",
-      status: "running",
-      timestamp: new Date().toISOString()
-    }));
-  }
-
-  if (req.method === "GET" && req.url === "/") {
-    res.writeHead(200);
-    return res.end(JSON.stringify({
-      name: "NusHost",
-      message: "NusHost Node.js starter server",
-      health: "/health"
-    }));
-  }
-
-  res.writeHead(404);
-  res.end(JSON.stringify({ error: "Not found" }));
-});
-
-server.listen(PORT, HOST, () => {
-  console.log(`NusHost listening on http://${HOST}:${PORT}`);
-});
+import crypto from "node:crypto";
+import {promisify} from "node:util";
+import pg from "pg";
+import {WebSocketServer} from "ws";
+const {Pool}=pg, scrypt=promisify(crypto.scrypt), secret=process.env.SECRET_KEY, pool=process.env.DATABASE_URL?new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.DATABASE_SSL==="false"?false:{rejectUnauthorized:false}}):null;
+const rooms=new Map(), wss=new WebSocketServer({noServer:true});
+const send=(r,s,d)=>{r.writeHead(s,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});r.end(JSON.stringify(d))};
+const q=(s,v=[])=>{if(!pool)throw Object.assign(Error("DATABASE_URL تنظیم نشده است"),{status:503});return pool.query(s,v)};
+const jwt=id=>{const a=Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url"),b=Buffer.from(JSON.stringify({sub:String(id),exp:Date.now()/1000+604800})).toString("base64url"),x=a+"."+b;return x+"."+crypto.createHmac("sha256",secret).update(x).digest("base64url")};
+function verify(t){if(!secret||!t)throw Object.assign(Error("ابتدا وارد حساب شوید"),{status:401});const p=t.split("."),sig=crypto.createHmac("sha256",secret).update(p[0]+"."+p[1]).digest(),got=Buffer.from(p[2]||"","base64url");if(p.length!==3||sig.length!==got.length||!crypto.timingSafeEqual(sig,got))throw Object.assign(Error("نشست نامعتبر است"),{status:401});const d=JSON.parse(Buffer.from(p[1],"base64url"));if(d.exp<Date.now()/1000)throw Object.assign(Error("نشست منقضی شده"),{status:401});return Number(d.sub)}
+const auth=r=>{const h=r.headers.authorization||"";if(!h.startsWith("Bearer "))throw Object.assign(Error("ابتدا وارد حساب شوید"),{status:401});return verify(h.slice(7))};
+async function read(r){let s="";for await(const c of r){s+=c;if(s.length>1e6)throw Object.assign(Error("درخواست بزرگ است"),{status:413})}return s?JSON.parse(s):{}}
+const pub=u=>({id:Number(u.id),username:u.username,display_name:u.display_name,bio:u.bio||"",avatar:u.avatar||""});
+async function init(){if(!pool)return;await q(`CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,username TEXT UNIQUE NOT NULL,display_name TEXT NOT NULL,password_hash TEXT NOT NULL,bio TEXT DEFAULT '',avatar TEXT DEFAULT '',created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS rooms(id BIGSERIAL PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL,created_by BIGINT REFERENCES users(id),created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS room_members(room_id BIGINT REFERENCES rooms(id) ON DELETE CASCADE,user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,PRIMARY KEY(room_id,user_id));
+CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY,room_id BIGINT REFERENCES rooms(id) ON DELETE CASCADE,sender_id BIGINT REFERENCES users(id),body TEXT NOT NULL,attachment TEXT DEFAULT '',created_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS nus_msg_room_idx ON messages(room_id,id);`)}
+async function route(req,res){const u=new URL(req.url,"http://local"),p=u.pathname;
+ if(req.method==="GET"&&p==="/")return send(res,200,{name:"NusHost",app:"Nus Chat",health:"/health"});
+ if(req.method==="GET"&&p==="/health")return send(res,200,{ok:true,service:"NusHost",app:"Nus Chat",database:pool?"configured":"missing",ready:Boolean(pool&&secret)});
+ if(req.method==="POST"&&p==="/api/register"){const d=await read(req),name=String(d.username||"").toLowerCase(),display=String(d.display_name||"").trim(),pass=String(d.password||"");if(!/^[a-z0-9_]{3,24}$/.test(name)||!display||display.length>48||pass.length<8)throw Object.assign(Error("اطلاعات ثبت‌نام معتبر نیست"),{status:400});const salt=crypto.randomBytes(16),hash=await scrypt(pass,salt,64);try{const r=await q("INSERT INTO users(username,display_name,password_hash,created_at) VALUES($1,$2,$3,$4) RETURNING *",[name,display,salt.toString("hex")+"$"+hash.toString("hex"),Date.now()/1000|0]),user=pub(r.rows[0]);return send(res,201,{user,token:jwt(user.id)})}catch(e){if(e.code==="23505")throw Object.assign(Error("این نام کاربری قبلاً ثبت شده"),{status:409});throw e}}
+ if(req.method==="POST"&&p==="/api/login"){const d=await read(req),r=await q("SELECT * FROM users WHERE username=$1",[String(d.username||"").toLowerCase()]);if(!r.rowCount)throw Object.assign(Error("نام کاربری یا رمز اشتباه است"),{status:401});const [salt,hash]=r.rows[0].password_hash.split("$"),v=await scrypt(String(d.password||""),Buffer.from(salt,"hex"),64),saved=Buffer.from(hash,"hex");if(v.length!==saved.length||!crypto.timingSafeEqual(v,saved))throw Object.assign(Error("نام کاربری یا رمز اشتباه است"),{status:401});const user=pub(r.rows[0]);return send(res,200,{user,token:jwt(user.id)})}
+ const id=auth(req);
+ if(req.method==="GET"&&p==="/api/me"){const r=await q("SELECT * FROM users WHERE id=$1",[id]);if(!r.rowCount)throw Object.assign(Error("کاربر پیدا نشد"),{status:404});return send(res,200,pub(r.rows[0]))}
+ if(req.method==="PUT"&&p==="/api/me"){const d=await read(req),n=String(d.display_name||"").trim(),b=String(d.bio||"");if(!n||n.length>48||b.length>240)throw Object.assign(Error("پروفایل نامعتبر"),{status:400});const r=await q("UPDATE users SET display_name=$1,bio=$2 WHERE id=$3 RETURNING *",[n,b,id]);return send(res,200,pub(r.rows[0]))}
+ if(req.method==="GET"&&p==="/api/users"){const term=String(u.searchParams.get("q")||"").slice(0,40),r=await q("SELECT * FROM users WHERE id<>$1 AND (username ILIKE $2 OR display_name ILIKE $2) LIMIT 50",[id,"%"+term+"%"]);return send(res,200,r.rows.map(pub))}
+ if(req.method==="GET"&&p==="/api/rooms"){const r=await q("SELECT r.id,r.name,r.kind,(SELECT body FROM messages WHERE room_id=r.id ORDER BY id DESC LIMIT 1) last_message FROM rooms r JOIN room_members m ON m.room_id=r.id WHERE m.user_id=$1 ORDER BY r.id DESC",[id]);return send(res,200,r.rows.map(x=>({...x,id:Number(x.id)})))}
+ let m=p.match(/^\/api\/direct\/(\d+)$/);if(req.method==="POST"&&m){const other=Number(m[1]);if(other===id)throw Object.assign(Error("شناسه کاربر نامعتبر است"),{status:400});const f=await q("SELECT r.id FROM rooms r JOIN room_members a ON a.room_id=r.id AND a.user_id=$1 JOIN room_members b ON b.room_id=r.id AND b.user_id=$2 WHERE r.kind='direct' LIMIT 1",[id,other]);if(f.rowCount)return send(res,200,{room_id:Number(f.rows[0].id)});const c=await pool.connect();try{await c.query("BEGIN");const r=await c.query("INSERT INTO rooms(name,kind,created_by,created_at) VALUES('گفتگوی خصوصی','direct',$1,$2) RETURNING id",[id,Date.now()/1000|0]),rid=r.rows[0].id;await c.query("INSERT INTO room_members VALUES($1,$2),($1,$3)",[rid,id,other]);await c.query("COMMIT");return send(res,201,{room_id:Number(rid)})}catch(e){await c.query("ROLLBACK");throw e}finally{c.release()}}
+ if(req.method==="POST"&&p==="/api/groups"){const d=await read(req),name=String(d.name||"").trim(),ids=[...new Set([id,...(Array.isArray(d.member_ids)?d.member_ids.map(Number):[])])];if(name.length<2||name.length>60||ids.length>100)throw Object.assign(Error("اطلاعات گروه نامعتبر است"),{status:400});const f=await q("SELECT id FROM users WHERE id=ANY($1::bigint[])",[ids]);if(f.rowCount!==ids.length)throw Object.assign(Error("عضوی پیدا نشد"),{status:400});const c=await pool.connect();try{await c.query("BEGIN");const r=await c.query("INSERT INTO rooms(name,kind,created_by,created_at) VALUES($1,'group',$2,$3) RETURNING id",[name,id,Date.now()/1000|0]),rid=r.rows[0].id;for(const x of ids)await c.query("INSERT INTO room_members VALUES($1,$2)",[rid,x]);await c.query("COMMIT");return send(res,201,{room_id:Number(rid)})}catch(e){await c.query("ROLLBACK");throw e}finally{c.release()}}
+ m=p.match(/^\/api\/rooms\/(\d+)\/messages$/);if(req.method==="GET"&&m){const rid=Number(m[1]),a=await q("SELECT 1 FROM room_members WHERE room_id=$1 AND user_id=$2",[rid,id]);if(!a.rowCount)throw Object.assign(Error("دسترسی ندارید"),{status:403});const before=Number(u.searchParams.get("before")||0),r=await q("SELECT m.*,u.username,u.display_name,u.avatar FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.room_id=$1 AND ($2=0 OR m.id<$2) ORDER BY m.id DESC LIMIT 100",[rid,before]);return send(res,200,r.rows.reverse().map(x=>({...x,id:Number(x.id),room_id:Number(x.room_id),sender_id:Number(x.sender_id)})))}
+ return send(res,404,{error:"Not found"})}
+const server=http.createServer(async(req,res)=>{res.setHeader("Access-Control-Allow-Origin",process.env.ALLOWED_ORIGIN||"*");res.setHeader("Access-Control-Allow-Methods","GET,POST,PUT,OPTIONS");res.setHeader("Access-Control-Allow-Headers","Content-Type,Authorization");if(req.method==="OPTIONS"){res.writeHead(204);return res.end()}try{await route(req,res)}catch(e){console.error(e);if(!res.headersSent)send(res,e.status||500,{detail:e.message||"خطای داخلی"})}});
+server.on("upgrade",async(req,s,h)=>{try{const u=new URL(req.url,"http://local"),m=u.pathname.match(/^\/ws\/(\d+)$/);if(!m)throw Error();const id=verify(u.searchParams.get("token")),rid=Number(m[1]),r=await q("SELECT 1 FROM room_members WHERE room_id=$1 AND user_id=$2",[rid,id]);if(!r.rowCount)throw Error();wss.handleUpgrade(req,s,h,ws=>{ws.uid=id;ws.rid=rid;wss.emit("connection",ws)})}catch{s.destroy()}});
+wss.on("connection",ws=>{if(!rooms.has(ws.rid))rooms.set(ws.rid,new Set());rooms.get(ws.rid).add(ws);ws.on("message",async raw=>{try{const text=String(JSON.parse(raw).body||"").trim().slice(0,5000);if(!text)return;const r=await q("INSERT INTO messages(room_id,sender_id,body,created_at) VALUES($1,$2,$3,$4) RETURNING *",[ws.rid,ws.uid,text,Date.now()/1000|0]),u=await q("SELECT username,display_name,avatar FROM users WHERE id=$1",[ws.uid]),x=r.rows[0],message={...x,...u.rows[0],id:Number(x.id),room_id:Number(x.room_id),sender_id:Number(x.sender_id)};for(const c of rooms.get(ws.rid)||[])if(c.readyState===1)c.send(JSON.stringify({type:"message",message}))}catch(e){console.error(e)}});ws.on("close",()=>rooms.get(ws.rid)?.delete(ws))});
+init().then(()=>server.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log("NusHost for Nus Chat listening"))).catch(e=>{console.error(e);process.exit(1)});
