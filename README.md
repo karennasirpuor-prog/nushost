@@ -1,26 +1,33 @@
-# NusHost
+# NusHost — میزبان اختصاصی ناس چت
 
-NusHost is the Node.js starter runtime for the Nus Chat hosting experiment.
+NusHost سرور Node.js اختصاصی ناس چت است.
 
-## Requirements
+## امکانات مرحله اول
+- ثبت‌نام و ورود با رمز هش‌شده و JWT
+- پروفایل و جستجوی کاربران
+- گفتگوهای خصوصی و گروهی
+- تاریخچه پیام‌ها
+- پیام‌رسانی زنده با WebSocket
+- PostgreSQL برای ذخیره مشترک اطلاعات
 
-- Node.js 20 or newer
+## راه‌اندازی
+نیازمند Node.js 20+ و PostgreSQL است:
+1. `npm install`
+2. در پنل میزبان متغیرهای `DATABASE_URL` و `SECRET_KEY` را تنظیم کن.
+3. `npm start`
 
-## Run locally
+جدول‌های دیتابیس در شروع خودکار ساخته می‌شوند. مسیر `/health` وضعیت آمادگی را نشان می‌دهد.
 
-```bash
-npm start
-```
+## API
+- `POST /api/register` و `POST /api/login`
+- `GET/PUT /api/me`
+- `GET /api/users?q=...`
+- `GET /api/rooms`
+- `POST /api/direct/:id` و `POST /api/groups`
+- `GET /api/rooms/:id/messages`
+- WebSocket: `/ws/:id?token=JWT`
 
-The server listens on the port provided by the hosting platform (or port 3000 locally).
+## محدودیت‌ها
+آپلود فایل، اعلان‌ها، بازیابی رمز، تماس صوتی/تصویری و رمزنگاری سرتاسری هنوز آماده نیستند. پیش از استفاده عمومی باید محدودیت نرخ، CORS دقیق، پشتیبان‌گیری و بازبینی امنیتی اضافه شود.
 
-## Endpoints
-
-- `GET /` — service information
-- `GET /health` — health check
-
-## Important hosting note
-
-This repository contains application code, not physical/cloud compute capacity. GitHub repositories and GitHub Actions do not provide a permanently running server. To make this service reachable 24/7, it must be deployed to an external hosting provider or virtual machine that allows long-running Node.js processes.
-
-No Python is used in this starter project. Do not commit passwords, private SSH keys, API tokens, or other secrets to this repository.
+GitHub فقط کد را نگه می‌دارد و سرور دائمی نیست. برای اجرای واقعی باید این برنامه روی یک میزبان ابری اجرا شود و PostgreSQL در دسترس داشته باشد. هنوز هیچ سرویس ابری deploy نشده است.
