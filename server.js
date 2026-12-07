@@ -1,4 +1,6 @@
 import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
 import crypto from "node:crypto";
 import {promisify} from "node:util";
 import pg from "pg";
@@ -18,7 +20,8 @@ CREATE TABLE IF NOT EXISTS room_members(room_id BIGINT REFERENCES rooms(id) ON D
 CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY,room_id BIGINT REFERENCES rooms(id) ON DELETE CASCADE,sender_id BIGINT REFERENCES users(id),body TEXT NOT NULL,attachment TEXT DEFAULT '',created_at BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS nus_msg_room_idx ON messages(room_id,id);`)}
 async function route(req,res){const u=new URL(req.url,"http://local"),p=u.pathname;
- if(req.method==="GET"&&p==="/")return send(res,200,{name:"NusHost",app:"Nus Chat",health:"/health"});
+ if(req.method==="GET"&&p==="/"){res.writeHead(200,{"content-type":"text/html; charset=utf-8"});return fs.createReadStream(path.join(process.cwd(),"public","index.html")).pipe(res)}
+ if(req.method==="GET"&&["/static/app.js","/static/style.css"].includes(p)){const file=p.endsWith(".js")?"app.js":"style.css";res.writeHead(200,{"content-type":file.endsWith(".js")?"text/javascript; charset=utf-8":"text/css; charset=utf-8"});return fs.createReadStream(path.join(process.cwd(),"public",file)).pipe(res)}
  if(req.method==="GET"&&p==="/health")return send(res,200,{ok:true,service:"NusHost",app:"Nus Chat",database:pool?"configured":"missing",ready:Boolean(pool&&secret)});
  if(req.method==="POST"&&p==="/api/register"){const d=await read(req),name=String(d.username||"").toLowerCase(),display=String(d.display_name||"").trim(),pass=String(d.password||"");if(!/^[a-z0-9_]{3,24}$/.test(name)||!display||display.length>48||pass.length<8)throw Object.assign(Error("اطلاعات ثبت‌نام معتبر نیست"),{status:400});const salt=crypto.randomBytes(16),hash=await scrypt(pass,salt,64);try{const r=await q("INSERT INTO users(username,display_name,password_hash,created_at) VALUES($1,$2,$3,$4) RETURNING *",[name,display,salt.toString("hex")+"$"+hash.toString("hex"),Date.now()/1000|0]),user=pub(r.rows[0]);return send(res,201,{user,token:jwt(user.id)})}catch(e){if(e.code==="23505")throw Object.assign(Error("این نام کاربری قبلاً ثبت شده"),{status:409});throw e}}
  if(req.method==="POST"&&p==="/api/login"){const d=await read(req),r=await q("SELECT * FROM users WHERE username=$1",[String(d.username||"").toLowerCase()]);if(!r.rowCount)throw Object.assign(Error("نام کاربری یا رمز اشتباه است"),{status:401});const [salt,hash]=r.rows[0].password_hash.split("$"),v=await scrypt(String(d.password||""),Buffer.from(salt,"hex"),64),saved=Buffer.from(hash,"hex");if(v.length!==saved.length||!crypto.timingSafeEqual(v,saved))throw Object.assign(Error("نام کاربری یا رمز اشتباه است"),{status:401});const user=pub(r.rows[0]);return send(res,200,{user,token:jwt(user.id)})}
