@@ -1,13 +1,10 @@
 {
   "name": "nushost",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "NusHost starter runtime for the Nus Chat project",
+  "description": "Dedicated JavaScript hosting runtime for Nus Chat",
   "type": "module",
-  "scripts": {
-    "start": "node server.js"
-  },
-  "engines": {
-    "node": ">=20"
-  }
+  "scripts": { "start": "node server.js", "check": "node --check server.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "pg": "^8.16.3", "ws": "^8.18.3" }
 }
