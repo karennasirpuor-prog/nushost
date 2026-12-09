@@ -3,7 +3,14 @@ import django.db.models.deletion
 
 class Migration(migrations.Migration):
     dependencies = [('shop', '0001_initial')]
+    def forwards(apps, schema_editor):
+        Order = apps.get_model('shop', 'Order')
+        mapping = {'new': 'making', 'preparing': 'packing', 'sent': 'shipping'}
+        for old, new in mapping.items():
+            Order.objects.filter(status=old).update(status=new)
+
     operations = [
+        migrations.RunPython(forwards, migrations.RunPython.noop),
         migrations.AlterField(
             model_name='order',
             name='status',
