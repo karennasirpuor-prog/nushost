@@ -97,11 +97,33 @@ def google_callback(request):
         return redirect("login")
 
 def wallet_page(request):
-    if not request.user.is_authenticated:return redirect("login")
+    if not request.user.is_authenticated:return redirect('login')
+    if request.user.is_staff:
+        if request.method=='POST':
+            try:
+                target=get_object_or_404(User,pk=int(request.POST.get('user_id')))
+                amount=int(request.POST.get('amount')); direction=request.POST.get('direction')
+                if amount<=0 or direction not in ('credit','debit'):raise ValueError()
+                with transaction.atomic():
+                    wallet,_=Wallet.objects.select_for_update().get_or_create(user=target)
+                    if direction=='debit' and wallet.balance<amount:raise ValueError()
+                    wallet.balance += amount if direction=='credit' else -amount
+                    wallet.save(update_fields=['balance','updated'])
+                    WalletTransaction.objects.create(wallet=wallet,kind='adjustment',amount=amount,direction=direction,description='اصلاح موجودی توسط مدیریت')
+                messages.success(request,'تراکنش مدیریتی ثبت شد.')
+            except Exception: messages.error(request,'اطلاعات نامعتبر است یا موجودی کافی نیست.')
+        return render(request,'marketplace.html',{'mode':'wallet_admin','wallets':Wallet.objects.select_related('user').all()[:300]})
     wallet,_=Wallet.objects.get_or_create(user=request.user)
-    return render(request,"marketplace.html",{"mode":"wallet","wallet":wallet,"transactions":wallet.transactions.select_related("order")[:100]})
+    return render(request,'marketplace.html',{'mode':'wallet','wallet':wallet,'transactions':wallet.transactions.select_related('order')[:100]})
 
-@require_http_methods(["GET","POST"])
+def admin_wallet_adjust(request,user_id):
+    if not request.user.is_staff:return redirect('login')
+    if request.method=='POST':
+        request.POST=request.POST.copy();request.POST['user_id']=str(user_id)
+        return wallet_page(request)
+    return redirect('/wallet/')
+
+
 def seller_portal(request):
     if not request.user.is_authenticated:return redirect("login")
     vendor=Vendor.objects.filter(user=request.user).first()
