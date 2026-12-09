@@ -1,0 +1,171 @@
+import hashlib, hmac, secrets
+from datetime import timedelta
+from urllib.parse import urlencode
+import requests
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import login
+from django.contrib.auth.models import User
+from django.core.mail import send_mail
+from django.db import transaction
+from django.shortcuts import render, redirect, get_object_or_404
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods
+from .models import Product, Category, Order, OrderLine, Vendor
+from .marketplace_models import EmailOTP, Wallet, WalletTransaction, ChatMessage, OrderStatusEvent
+
+def _hash_code(code):
+    return hmac.new(settings.SECRET_KEY.encode(), code.encode(), hashlib.sha256).hexdigest()
+
+@require_http_methods(["GET","POST"])
+def request_email_code(request):
+    if request.method == "POST":
+        email = request.POST.get("email","").strip().lower()
+        if not email:
+            messages.error(request,"ایمیل را وارد کنید.")
+            return render(request,"marketplace.html",{"mode":"email_login"})
+        code = f"{secrets.randbelow(900000)+100000}"
+        EmailOTP.objects.filter(email=email,used=False).update(used=True)
+        EmailOTP.objects.create(email=email,code_hash=_hash_code(code),expires_at=timezone.now()+timedelta(minutes=10))
+        try:
+            send_mail("کد ورود ARN",f"کد یک‌بارمصرف شما: {code}\nاین کد تا ۱۰ دقیقه معتبر است.",settings.DEFAULT_FROM_EMAIL,[email],fail_silently=False)
+        except Exception:
+            if settings.DEBUG:
+                request.session["arn_debug_otp"] = code
+                messages.warning(request,"ارسال ایمیل در حالت توسعه فعال نیست؛ کد آزمایشی در همین صفحه نمایش داده شده است.")
+                return render(request,"marketplace.html",{"mode":"email_verify","email":email,"debug_code":code})
+            messages.error(request,"ارسال ایمیل انجام نشد. تنظیمات SMTP را بررسی کنید.")
+            return render(request,"marketplace.html",{"mode":"email_login"})
+        request.session["arn_otp_email"] = email
+        return redirect("arn_verify_email")
+    return render(request,"marketplace.html",{"mode":"email_login"})
+
+@require_http_methods(["GET","POST"])
+def verify_email_code(request):
+    email=request.session.get("arn_otp_email") or request.POST.get("email","").strip().lower()
+    if request.method=="POST":
+        code=request.POST.get("code","").strip()
+        otp=EmailOTP.objects.filter(email=email,used=False,expires_at__gt=timezone.now()).order_by("-created").first()
+        if not otp or otp.attempts>=5 or not hmac.compare_digest(otp.code_hash,_hash_code(code)):
+            if otp:
+                otp.attempts+=1;otp.save(update_fields=["attempts"])
+            messages.error(request,"کد نامعتبر یا منقضی شده است.")
+            return render(request,"marketplace.html",{"mode":"email_verify","email":email})
+        otp.used=True;otp.save(update_fields=["used"])
+        user=User.objects.filter(email__iexact=email).first()
+        if not user:
+            base=email.split("@")[0][:120] or "arnuser"
+            username=base
+            n=1
+            while User.objects.filter(username=username).exists():
+                username=f"{base[:110]}{n}";n+=1
+            user=User.objects.create_user(username=username,email=email)
+        login(request,user,backend="django.contrib.auth.backends.ModelBackend")
+        Wallet.objects.get_or_create(user=user)
+        request.session["arn_rules_accepted"]=True
+        return redirect(request.GET.get("next") or "products")
+    return render(request,"marketplace.html",{"mode":"email_verify","email":email,"debug_code":request.session.pop("arn_debug_otp",None)})
+
+def google_start(request):
+    client=settings.ARN_GOOGLE_CLIENT_ID
+    if not client:
+        messages.error(request,"ورود گوگل هنوز تنظیم نشده است؛ شناسه OAuth در تنظیمات سرور موجود نیست.")
+        return redirect("login")
+    state=secrets.token_urlsafe(24);request.session["arn_google_state"]=state
+    params={"client_id":client,"redirect_uri":request.build_absolute_uri("/auth/google/callback/"),"response_type":"code","scope":"openid email profile","state":state,"prompt":"select_account"}
+    return redirect("https://accounts.google.com/o/oauth2/v2/auth?"+urlencode(params))
+
+def google_callback(request):
+    if request.GET.get("state")!=request.session.pop("arn_google_state",None):
+        messages.error(request,"درخواست ورود گوگل معتبر نیست.");return redirect("login")
+    code=request.GET.get("code")
+    try:
+        token=requests.post("https://oauth2.googleapis.com/token",data={"code":code,"client_id":settings.ARN_GOOGLE_CLIENT_ID,"client_secret":settings.ARN_GOOGLE_CLIENT_SECRET,"redirect_uri":request.build_absolute_uri("/auth/google/callback/"),"grant_type":"authorization_code"},timeout=15).json()
+        info=requests.get("https://www.googleapis.com/oauth2/v3/userinfo",headers={"Authorization":"Bearer "+token["access_token"]},timeout=15).json()
+        email=info.get("email","").lower()
+        if not email or not info.get("email_verified"):raise ValueError("unverified")
+        user=User.objects.filter(email__iexact=email).first()
+        if not user:
+            base=email.split("@")[0][:120];username=base;n=1
+            while User.objects.filter(username=username).exists():username=f"{base[:110]}{n}";n+=1
+            user=User.objects.create_user(username=username,email=email,first_name=info.get("given_name","")[:150],last_name=info.get("family_name","")[:150])
+        login(request,user,backend="django.contrib.auth.backends.ModelBackend")
+        Wallet.objects.get_or_create(user=user);request.session["arn_rules_accepted"]=True
+        return redirect("products")
+    except Exception:
+        messages.error(request,"ورود گوگل ناموفق بود. تنظیمات OAuth و نشانی callback را بررسی کنید.")
+        return redirect("login")
+
+def wallet_page(request):
+    if not request.user.is_authenticated:return redirect("login")
+    wallet,_=Wallet.objects.get_or_create(user=request.user)
+    return render(request,"marketplace.html",{"mode":"wallet","wallet":wallet,"transactions":wallet.transactions.select_related("order")[:100]})
+
+@require_http_methods(["GET","POST"])
+def seller_portal(request):
+    if not request.user.is_authenticated:return redirect("login")
+    vendor=Vendor.objects.filter(user=request.user).first()
+    if request.method=="POST" and not vendor:
+        name=request.POST.get("store_name","").strip();phone=request.POST.get("phone","").strip()
+        if name and phone:
+            vendor=Vendor.objects.create(user=request.user,store_name=name,phone=phone,description=request.POST.get("description",""))
+            messages.success(request,"درخواست فروشندگی ثبت شد؛ پس از تأیید مدیریت می‌توانید محصول اضافه کنید.")
+            return redirect("arn_seller")
+    if request.method=="POST" and vendor and vendor.approved and request.POST.get("action")=="add_product":
+        try:
+            cat=Category.objects.get(pk=int(request.POST.get("category")))
+            Product.objects.create(category=cat,vendor=vendor,title=request.POST.get("title","").strip(),description=request.POST.get("description",""),price=int(request.POST.get("price")),stock=int(request.POST.get("stock",0)),image_url=request.POST.get("image_url",""),active=True)
+            messages.success(request,"محصول ثبت شد.")
+        except Exception:
+            messages.error(request,"اطلاعات محصول یا دسته‌بندی معتبر نیست.")
+    return render(request,"marketplace.html",{"mode":"seller","vendor":vendor,"categories":Category.objects.filter(active=True),"products":vendor.products.all() if vendor else []})
+
+@require_http_methods(["GET","POST"])
+def chat_page(request):
+    if not request.user.is_authenticated:return redirect("login")
+    if request.method=="POST":
+        body=request.POST.get("body","").strip()
+        if body:ChatMessage.objects.create(user=request.user,body=body)
+        return redirect("arn_chat")
+    if request.user.is_staff:
+        selected=User.objects.filter(pk=request.GET.get("user")).first() if request.GET.get("user") else None
+        qs=ChatMessage.objects.select_related("user").order_by("created")
+        if selected:qs=qs.filter(user=selected)
+        return render(request,"marketplace.html",{"mode":"chat","chat_messages":qs[:300],"chat_users":User.objects.filter(arn_chat_messages__isnull=False).distinct(),"selected_user":selected})
+    qs=ChatMessage.objects.filter(user=request.user)
+    qs.filter(sender_is_admin=True,read=False).update(read=True)
+    return render(request,"marketplace.html",{"mode":"chat","chat_messages":qs[:200]})
+
+@require_http_methods(["POST"])
+def admin_chat_reply(request,user_id):
+    if not request.user.is_staff:return redirect("login")
+    user=get_object_or_404(User,pk=user_id)
+    body=request.POST.get("body","").strip()
+    if body:ChatMessage.objects.create(user=user,sender_is_admin=True,body=body)
+    return redirect(f"/chat/?user={user.pk}")
+
+def my_orders(request):
+    if not request.user.is_authenticated:return redirect("login")
+    orders=Order.objects.filter(user=request.user).prefetch_related("lines","status_events")
+    return render(request,"marketplace.html",{"mode":"orders","orders":orders})
+
+def order_track(request,order_id):
+    if not request.user.is_authenticated:return redirect("login")
+    order=get_object_or_404(Order.objects.prefetch_related("status_events","lines"),pk=order_id)
+    if order.user_id!=request.user.id and not request.user.is_staff:
+        messages.error(request,"دسترسی به این سفارش ندارید.");return redirect("arn_orders")
+    return render(request,"marketplace.html",{"mode":"track","order":order})
+
+@transaction.atomic
+def record_successful_sale(order):
+    # Called only after gateway verification. Seller receives net after the 5% ARN fee.
+    for line in order.lines.select_related("vendor").all():
+        if not line.vendor_id:continue
+        gross=line.unit_price*line.quantity
+        rate=line.vendor.commission_percent
+        fee=(gross*int(rate*100)+5000)//10000
+        net=gross-fee
+        wallet,_=Wallet.objects.select_for_update().get_or_create(user=line.vendor.user)
+        if not WalletTransaction.objects.filter(wallet=wallet,order=order,kind="sale",description__contains=f"line:{line.pk}").exists():
+            wallet.balance+=net;wallet.save(update_fields=["balance","updated"])
+            WalletTransaction.objects.create(wallet=wallet,kind="sale",amount=net,direction="credit",gross_amount=gross,commission_amount=fee,order=order,description=f"فروش محصول {line.product_name} · line:{line.pk}")
