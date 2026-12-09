@@ -17,6 +17,7 @@ urlpatterns=[
     path('products/',views.products,name='products'),
     path('product/<slug:slug>/',views.detail,name='detail'),
     path('cart/',views.cart,name='cart'),
+    path('orders/',views.my_orders,name='my_orders'),
     path('add/<int:pk>/',views.add,name='add'),
     path('checkout/',views.checkout,name='checkout'),
     path('advertise/',views.advertise,name='advertise'),
