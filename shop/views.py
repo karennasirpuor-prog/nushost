@@ -137,10 +137,11 @@ def checkout(request):
                 if not discount:
                     messages.error(request,'کد تخفیف قابل استفاده نیست.')
                     return render(request,'page.html',{'mode':'checkout'})
-            o=Order.objects.create(user=request.user,name=name,mobile=mobile,address=address,total=total-discount,discount=discount,coupon=coupon)
+            o=Order.objects.create(user=request.user,name=name,mobile=mobile,address=address,total=total-discount,discount=discount,coupon=coupon,stock_reserved=True)
             for p in ps:
                 n=int(c[str(p.pk)])
                 OrderLine.objects.create(order=o,product=p,vendor=p.vendor,product_name=p.title,unit_price=p.price,quantity=n)
+                p.stock-=n;p.save(update_fields=['stock'])
             if coupon:
                 coupon.used_count+=1;coupon.save(update_fields=['used_count'])
             request.session['cart']={}
