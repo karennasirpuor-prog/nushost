@@ -77,3 +77,7 @@ class AdRequest(models.Model):
 
 class StoreSetting(models.Model):
  key=models.CharField(max_length=80,unique=True); value=models.TextField(blank=True); secret=models.BooleanField(default=False); updated=models.DateTimeField(auto_now=True)
+
+
+# Register SMS queue model with Django's model discovery.
+from .sms_models import SmsMessage

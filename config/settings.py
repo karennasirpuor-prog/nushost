@@ -17,3 +17,5 @@ STATIC_URL='static/'; STATICFILES_DIRS=[BASE_DIR/'static']; STATIC_ROOT=BASE_DIR
 MEDIA_URL='media/'; MEDIA_ROOT=BASE_DIR/'media'
 DEFAULT_AUTO_FIELD='django.db.models.BigAutoField'
 ZIBAL_MERCHANT=os.getenv('ZIBAL_MERCHANT',''); SMS_API_KEY=os.getenv('SMS_API_KEY',''); SMS_API_URL=os.getenv('SMS_API_URL',''); SMS_SENDER=os.getenv('SMS_SENDER',''); ARN_MANAGER_TOKEN=os.getenv('ARN_MANAGER_TOKEN','')
+ARN_SMS_GATEWAY_ENABLED=os.getenv('ARN_SMS_GATEWAY_ENABLED','False').lower() in ('1','true','yes')
+ARN_SMS_DEVICE_TOKEN=os.getenv('ARN_SMS_DEVICE_TOKEN','')
