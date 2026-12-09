@@ -19,3 +19,14 @@ DEFAULT_AUTO_FIELD='django.db.models.BigAutoField'
 ZIBAL_MERCHANT=os.getenv('ZIBAL_MERCHANT',''); SMS_API_KEY=os.getenv('SMS_API_KEY',''); SMS_API_URL=os.getenv('SMS_API_URL',''); SMS_SENDER=os.getenv('SMS_SENDER',''); ARN_MANAGER_TOKEN=os.getenv('ARN_MANAGER_TOKEN','')
 ARN_SMS_GATEWAY_ENABLED=os.getenv('ARN_SMS_GATEWAY_ENABLED','False').lower() in ('1','true','yes')
 ARN_SMS_DEVICE_TOKEN=os.getenv('ARN_SMS_DEVICE_TOKEN','')
+
+# Email OTP delivery (configure SMTP in production; console backend is for local development).
+EMAIL_BACKEND=os.getenv('EMAIL_BACKEND','django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend')
+EMAIL_HOST=os.getenv('EMAIL_HOST','')
+EMAIL_PORT=int(os.getenv('EMAIL_PORT','587'))
+EMAIL_HOST_USER=os.getenv('EMAIL_HOST_USER','')
+EMAIL_HOST_PASSWORD=os.getenv('EMAIL_HOST_PASSWORD','')
+EMAIL_USE_TLS=os.getenv('EMAIL_USE_TLS','True').lower() in ('1','true','yes')
+DEFAULT_FROM_EMAIL=os.getenv('DEFAULT_FROM_EMAIL','ARN <no-reply@arnshop.com>')
+ARN_GOOGLE_CLIENT_ID=os.getenv('ARN_GOOGLE_CLIENT_ID','')
+ARN_GOOGLE_CLIENT_SECRET=os.getenv('ARN_GOOGLE_CLIENT_SECRET','')
