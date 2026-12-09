@@ -1,0 +1,1 @@
+<div class='grid'>{% for p in items %}<article><a href='/product/{{p.slug}}/'>{% if p.image_url %}<img src='{{p.image_url}}' alt='{{p.title}}'>{% endif %}<h3>{{p.title}}</h3></a><b>{{p.price}} تومان</b></article>{% empty %}<p>محصولی ثبت نشده است.</p>{% endfor %}</div>
