@@ -13,7 +13,7 @@ class Api:
 class ConnectDialog(QDialog):
  def __init__(self):
   super().__init__();self.setWindowTitle('اتصال به فروشگاه ARN');f=QFormLayout(self)
-  self.url=QLineEdit('https://your-domain.com');self.token=QLineEdit();self.token.setEchoMode(QLineEdit.Password)
+  self.url=QLineEdit('http://127.0.0.1:8000');self.token=QLineEdit();self.token.setEchoMode(QLineEdit.Password)
   f.addRow('آدرس سایت',self.url);f.addRow('توکن مدیریت',self.token)
   b=QPushButton('اتصال');b.clicked.connect(self.accept);f.addRow(b)
  def values(self):return self.url.text().strip(),self.token.text().strip()
