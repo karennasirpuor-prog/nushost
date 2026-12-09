@@ -125,14 +125,27 @@ def checkout(request):
             messages.error(request,'اطلاعات یا موجودی سبد معتبر نیست.')
         else:
             total=sum(p.price*int(c[str(p.pk)]) for p in ps)
-            o=Order.objects.create(name=name,mobile=mobile,address=address,total=total)
+            from .models import Coupon,OrderLine
+            coupon=None;discount=0
+            code=request.POST.get('coupon','').strip()
+            if code:
+                coupon=Coupon.objects.filter(code__iexact=code).first()
+                if not coupon:
+                    messages.error(request,'کد تخفیف معتبر نیست.')
+                    return render(request,'page.html',{'mode':'checkout'})
+                discount=coupon.discount_for(total)
+                if not discount:
+                    messages.error(request,'کد تخفیف قابل استفاده نیست.')
+                    return render(request,'page.html',{'mode':'checkout'})
+            o=Order.objects.create(user=request.user,name=name,mobile=mobile,address=address,total=total-discount,discount=discount,coupon=coupon)
             for p in ps:
                 n=int(c[str(p.pk)])
-                OrderLine.objects.create(order=o,product_name=p.title,unit_price=p.price,quantity=n)
-                p.stock-=n
-                p.save(update_fields=['stock'])
+                OrderLine.objects.create(order=o,product=p,vendor=p.vendor,product_name=p.title,unit_price=p.price,quantity=n)
+            if coupon:
+                coupon.used_count+=1;coupon.save(update_fields=['used_count'])
             request.session['cart']={}
-            return render(request,'page.html',{'order':o,'mode':'thanks'})
+            from .payment_views import start_payment
+            return start_payment(request,o)
     return render(request,'page.html',{'mode':'checkout'})
 
 def advertise(request):
