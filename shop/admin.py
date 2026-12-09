@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     Category, Product, Order, OrderLine, AdPlacement, AdRequest,
-    Vendor, Coupon, Payment, CustomerAddress, StoreSetting,
+    Vendor, Coupon, Payment, CustomerAddress, StoreSetting, Wallet, WalletTransaction,
 )
 
 @admin.register(Category)
@@ -72,3 +72,17 @@ class CustomerAddressAdmin(admin.ModelAdmin):
 class StoreSettingAdmin(admin.ModelAdmin):
     list_display = ("key", "secret", "updated")
     search_fields = ("key",)
+
+
+@admin.register(Wallet)
+class WalletAdmin(admin.ModelAdmin):
+    list_display = ("user", "balance", "updated")
+    search_fields = ("user__username", "user__email")
+    readonly_fields = ("updated",)
+
+@admin.register(WalletTransaction)
+class WalletTransactionAdmin(admin.ModelAdmin):
+    list_display = ("wallet", "kind", "amount", "order", "created")
+    list_filter = ("kind", "created")
+    search_fields = ("wallet__user__username", "description", "order__id")
+    readonly_fields = ("wallet", "kind", "amount", "order", "description", "created")
