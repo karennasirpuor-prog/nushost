@@ -49,7 +49,7 @@ class OrderAdmin(admin.ModelAdmin):
                     wallet=sale.wallet
                     wallet.balance-=net
                     wallet.save(update_fields=["balance","updated"])
-                    WalletTransaction.objects.create(wallet=wallet,kind="refund",amount=net,direction="debit",order=order,description="برگشت سهم فروشنده پس از استرداد · line:"+line_key)
+                    WalletTransaction.objects.create(wallet=wallet,kind="refund",amount=sale.amount,direction="debit",order=order,description="برگشت سهم فروشنده پس از استرداد · line:"+line_key)
                     if fee:
                         WalletTransaction.objects.create(wallet=wallet,kind="commission",amount=fee,direction="credit",order=order,description="برگشت کمیسیون ARN پس از استرداد · line:"+line_key)
                 order.payment_status="refunded"
