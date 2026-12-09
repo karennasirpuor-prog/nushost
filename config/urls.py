@@ -1,5 +1,6 @@
 from django.urls import path
 from shop import views
+from shop.payment_views import zibal_callback
 from shop.manager_api_urls import urlpatterns as manager_api_urls
 
 urlpatterns=manager_api_urls+[
@@ -14,4 +15,5 @@ urlpatterns=manager_api_urls+[
     path('add/<int:pk>/',views.add,name='add'),
     path('checkout/',views.checkout,name='checkout'),
     path('advertise/',views.advertise,name='advertise'),
+    path('payment/zibal/callback/',zibal_callback,name='zibal_callback'),
 ]
