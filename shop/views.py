@@ -126,6 +126,12 @@ def checkout(request):
                 if not discount:
                     messages.error(request,'کد تخفیف قابل استفاده نیست.')
                     return render(request,'page.html',{'mode':'checkout'})
+            if request.POST.get('payment_method')=='wallet':
+                from .marketplace_models import Wallet
+                buyer_wallet,_=Wallet.objects.select_for_update().get_or_create(user=request.user)
+                if buyer_wallet.balance < total-discount:
+                    messages.error(request,'موجودی کیف پول کافی نیست؛ ابتدا موجودی را از مدیریت دریافت کنید.')
+                    return render(request,'page.html',{'mode':'checkout'})
             o=Order.objects.create(user=request.user,name=name,mobile=mobile,address=address,total=total-discount,discount=discount,coupon=coupon,stock_reserved=True)
             from .marketplace_models import OrderStatusEvent
             OrderStatusEvent.objects.create(order=o,status=o.status,changed_by=request.user,note='سفارش ثبت شد.')
@@ -133,7 +139,6 @@ def checkout(request):
                 n=int(c[str(p.pk)])
                 OrderLine.objects.create(order=o,product=p,vendor=p.vendor,product_name=p.title,unit_price=p.price,quantity=n)
                 p.stock-=n;p.save(update_fields=['stock'])
-            request.session['cart']={}
             if request.POST.get('payment_method')=='wallet':
                 from .marketplace_models import Wallet,WalletTransaction
                 from .marketplace_views import record_successful_sale
@@ -145,9 +150,12 @@ def checkout(request):
                 WalletTransaction.objects.create(wallet=wallet,kind='withdrawal',amount=o.total,direction='debit',order=o,description=f'پرداخت سفارش #{o.pk}')
                 o.payment_status='paid';o.stock_reserved=False;o.save(update_fields=['payment_status','stock_reserved'])
                 record_successful_sale(o)
+                request.session['cart']={}
                 return render(request,'page.html',{'mode':'thanks','order':o})
             from .payment_views import start_payment
-            return start_payment(request,o)
+            response=start_payment(request,o)
+            if response.status_code in (301,302):request.session['cart']={}
+            return response
     return render(request,'page.html',{'mode':'checkout'})
 
 def advertise(request):
