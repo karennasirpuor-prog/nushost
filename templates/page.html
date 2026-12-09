@@ -12,7 +12,7 @@
 <a href="/" class="brand" aria-label="صفحه اصلی ARN"><img src="{% static 'arn-logo.svg' %}" alt="ARN بازار آنلاین خرید و فروش ایران"></a>
 <nav class="main-nav" aria-label="ناوبری اصلی">
 {% if user.is_authenticated %}
-<a href="/products/">فروشگاه</a><a href="/cart/">سبد خرید</a><a class="nav-logout" href="/logout/">خروج</a>
+<a href="/products/">فروشگاه</a><a href="/cart/">سبد خرید</a><a href="/orders/">پیگیری سفارش</a><a class="nav-logout" href="/logout/">خروج</a>
 {% else %}<a href="/login/">ورود</a><a class="nav-cta" href="/register/">ثبت‌نام</a>{% endif %}
 </nav></div></header>
 <main class="container">
@@ -40,6 +40,21 @@
 <section class="auth-card result-card"><span class="result-icon">!</span><h1>پرداخت انجام نشد</h1><p>{{message}}</p><a class="primary-btn" href="/cart/">بازگشت به سبد خرید</a></section>
 {% elif mode == 'thanks' %}
 <section class="auth-card result-card"><span class="result-icon success">✓</span><h1>پرداخت با موفقیت ثبت شد</h1><p>شماره سفارش <b>{{order.id}}</b></p><p>مبلغ پرداختی: {{order.total}} تومان</p><a class="primary-btn" href="/products/">بازگشت به فروشگاه</a></section>
+{% elif mode == 'orders' %}
+<div class="page-title"><span class="eyebrow">سفارش‌های شما</span><h1>پیگیری سفارش</h1><p>وضعیت به‌روز سفارش‌های ثبت‌شده در حساب شما.</p></div>
+<section class="simple-panel">
+{% for order in orders %}
+<article class="cart-line" style="display:block">
+<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><b>سفارش شماره {{order.id}}</b><strong>{{order.total}} تومان</strong></div>
+<p>وضعیت: <b>{{order.get_status_display}}</b></p>
+<p>وضعیت پرداخت: {{order.get_payment_status_display}}</p>
+{% if order.tracking_code %}<p>کد رهگیری: {{order.tracking_code}}</p>{% endif %}
+<small>{% for line in order.lines.all %}{{line.product_name}} × {{line.quantity}}{% if not forloop.last %}، {% endif %}{% endfor %}</small>
+</article>
+{% empty %}
+<div class="empty-state"><span>📦</span><h2>هنوز سفارشی ندارید</h2><p>بعد از خرید، وضعیت سفارش‌ها در این بخش نمایش داده می‌شود.</p><a class="primary-btn" href="/products/">رفتن به فروشگاه</a></div>
+{% endfor %}
+</section>
 {% elif mode == 'advertise' %}
 <div class="page-title"><span class="eyebrow">رشد کسب‌وکار</span><h1>درخواست تبلیغات در ARN</h1><p>مشخصات کمپین خود را وارد کنید تا بررسی شود.</p></div><section class="auth-card"><form method="post">{% csrf_token %}<label>نام کسب‌وکار</label><input name="advertiser" required><label>شماره موبایل</label><input name="mobile" required><label>لینک مقصد</label><input name="target" type="url" required><label>لینک تصویر تبلیغ</label><input name="image_url" type="url" required><label>جایگاه تبلیغ</label><select name="placement">{% for p in placements %}<option value="{{p.id}}">{{p.name}} — {{p.weekly_price}} تومان/هفته</option>{% endfor %}</select><label>مدت (روز)</label><input name="days" type="number" value="7" min="1" max="90"><button class="primary-btn">ثبت درخواست تبلیغ</button></form></section>
 {% endif %}
