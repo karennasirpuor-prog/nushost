@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, Product, Order, OrderLine, AdPlacement, AdRequest
+from .models import Category, Product, Order, OrderLine, AdPlacement, AdRequest, Vendor
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
@@ -8,7 +8,7 @@ class CategoryAdmin(admin.ModelAdmin):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ("title", "category", "price", "stock", "active", "bestseller")
+    list_display = ("title", "category", "vendor", "price", "stock", "active", "bestseller")
     list_filter = ("active", "bestseller", "category")
     search_fields = ("title",)
     prepopulated_fields = {"slug": ("title",)}
