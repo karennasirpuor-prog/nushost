@@ -1,39 +1,149 @@
 from django.shortcuts import render,get_object_or_404,redirect
 from django.contrib import messages
 from django.db import transaction
+from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.views.decorators.http import require_http_methods
 from .models import Category,Product,Order,OrderLine,AdPlacement,AdRequest
-def home(request):return render(request,'page.html',{'heading':'سادگی اصیل، ساخته‌شده برای ماندگاری','categories':Category.objects.filter(active=True),'products':Product.objects.filter(active=True)[:8],'bestsellers':Product.objects.filter(active=True,bestseller=True)[:4],'mode':'home'})
+
+def home(request):
+    if not request.user.is_authenticated:
+        return redirect('register')
+    if not request.session.get('arn_rules_accepted'):
+        return redirect('rules')
+    return redirect('products')
+
+@require_http_methods(['GET','POST'])
+def register(request):
+    if request.user.is_authenticated:
+        return redirect('rules' if not request.session.get('arn_rules_accepted') else 'products')
+    error=''
+    if request.method=='POST':
+        full_name=request.POST.get('full_name','').strip()
+        username=request.POST.get('username','').strip()
+        password=request.POST.get('password','')
+        confirm=request.POST.get('confirm_password','')
+        if not full_name or not username or not password:
+            error='لطفاً همه فیلدها را کامل کنید.'
+        elif password != confirm:
+            error='تکرار رمز عبور با رمز اصلی یکسان نیست.'
+        elif User.objects.filter(username=username).exists():
+            error='این نام کاربری قبلاً ثبت شده است.'
+        else:
+            try:
+                validate_password(password)
+                user=User.objects.create_user(username=username,password=password,first_name=full_name[:150])
+                login(request,user)
+                request.session['arn_rules_accepted']=False
+                return redirect('rules')
+            except ValidationError as exc:
+                error=' '.join(exc.messages)
+    return render(request,'page.html',{'mode':'register','error':error})
+
+@require_http_methods(['GET','POST'])
+def login_view(request):
+    if request.user.is_authenticated:
+        return redirect('rules' if not request.session.get('arn_rules_accepted') else 'products')
+    error=''
+    if request.method=='POST':
+        user=authenticate(request,username=request.POST.get('username','').strip(),password=request.POST.get('password',''))
+        if user:
+            login(request,user)
+            request.session['arn_rules_accepted']=False
+            return redirect('rules')
+        error='نام کاربری یا رمز عبور اشتباه است.'
+    return render(request,'page.html',{'mode':'login','error':error})
+
+def logout_view(request):
+    logout(request)
+    return redirect('login')
+
+@require_http_methods(['GET','POST'])
+def rules(request):
+    if not request.user.is_authenticated:
+        return redirect('login')
+    if request.method=='POST' and request.POST.get('accept')=='yes':
+        request.session['arn_rules_accepted']=True
+        return redirect('products')
+    return render(request,'page.html',{'mode':'rules'})
+
+def _require_shop_access(request):
+    if not request.user.is_authenticated:
+        return redirect('login')
+    if not request.session.get('arn_rules_accepted'):
+        return redirect('rules')
+    return None
+
 def products(request):
- qs=Product.objects.filter(active=True);q=request.GET.get('q','').strip();cat=request.GET.get('category','')
- if q:qs=qs.filter(title__icontains=q)
- if cat:qs=qs.filter(category__slug=cat)
- return render(request,'page.html',{'heading':'محصولات ARN','products':qs,'categories':Category.objects.filter(active=True),'mode':'products'})
-def detail(request,slug):return render(request,'page.html',{'product':get_object_or_404(Product,slug=slug,active=True),'mode':'detail'})
+    gate=_require_shop_access(request)
+    if gate:return gate
+    qs=Product.objects.filter(active=True)
+    q=request.GET.get('q','').strip()
+    cat=request.GET.get('category','')
+    if q: qs=qs.filter(title__icontains=q)
+    if cat: qs=qs.filter(category__slug=cat)
+    return render(request,'page.html',{'heading':'محصولات ARN','products':qs,'categories':Category.objects.filter(active=True),'mode':'products'})
+
+def detail(request,slug):
+    gate=_require_shop_access(request)
+    if gate:return gate
+    return render(request,'page.html',{'product':get_object_or_404(Product,slug=slug,active=True),'mode':'detail'})
+
 def cart(request):
- items=[];total=0
- for key,qty in request.session.get('cart',{}).items():
-  p=Product.objects.filter(pk=key,active=True).first()
-  if p:items.append((p,int(qty)));total+=p.price*int(qty)
- return render(request,'page.html',{'items':items,'total':total,'mode':'cart'})
+    gate=_require_shop_access(request)
+    if gate:return gate
+    items=[];total=0
+    for key,qty in request.session.get('cart',{}).items():
+        p=Product.objects.filter(pk=key,active=True).first()
+        if p:items.append((p,int(qty)));total+=p.price*int(qty)
+    return render(request,'page.html',{'items':items,'total':total,'mode':'cart'})
+
 def add(request,pk):
- if request.method=='POST':
-  p=get_object_or_404(Product,pk=pk,active=True);c=request.session.get('cart',{});c[str(pk)]=min(int(c.get(str(pk),0))+1,p.stock);request.session['cart']=c;messages.success(request,'به سبد خرید اضافه شد.')
- return redirect('cart')
+    gate=_require_shop_access(request)
+    if gate:return gate
+    if request.method=='POST':
+        p=get_object_or_404(Product,pk=pk,active=True)
+        c=request.session.get('cart',{})
+        c[str(pk)]=min(int(c.get(str(pk),0))+1,p.stock)
+        request.session['cart']=c
+        messages.success(request,'به سبد خرید اضافه شد.')
+    return redirect('cart')
+
 @transaction.atomic
 def checkout(request):
- c=request.session.get('cart',{})
- if request.method=='POST':
-  name=request.POST.get('name','').strip();mobile=request.POST.get('mobile','').strip();address=request.POST.get('address','').strip();ps=list(Product.objects.select_for_update().filter(pk__in=c.keys(),active=True))
-  if not(name and mobile and address and c) or len(ps)!=len(c) or any(p.stock<int(c[str(p.pk)]) for p in ps):messages.error(request,'اطلاعات یا موجودی سبد معتبر نیست.')
-  else:
-   total=sum(p.price*int(c[str(p.pk)]) for p in ps);o=Order.objects.create(name=name,mobile=mobile,address=address,total=total)
-   for p in ps:
-    n=int(c[str(p.pk)]);OrderLine.objects.create(order=o,product_name=p.title,unit_price=p.price,quantity=n);p.stock-=n;p.save(update_fields=['stock'])
-   request.session['cart']={};return render(request,'page.html',{'order':o,'mode':'thanks'})
- return render(request,'page.html',{'mode':'checkout'})
+    gate=_require_shop_access(request)
+    if gate:return gate
+    c=request.session.get('cart',{})
+    if request.method=='POST':
+        name=request.POST.get('name','').strip()
+        mobile=request.POST.get('mobile','').strip()
+        address=request.POST.get('address','').strip()
+        ps=list(Product.objects.select_for_update().filter(pk__in=c.keys(),active=True))
+        if not(name and mobile and address and c) or len(ps)!=len(c) or any(p.stock<int(c[str(p.pk)]) for p in ps):
+            messages.error(request,'اطلاعات یا موجودی سبد معتبر نیست.')
+        else:
+            total=sum(p.price*int(c[str(p.pk)]) for p in ps)
+            o=Order.objects.create(name=name,mobile=mobile,address=address,total=total)
+            for p in ps:
+                n=int(c[str(p.pk)])
+                OrderLine.objects.create(order=o,product_name=p.title,unit_price=p.price,quantity=n)
+                p.stock-=n
+                p.save(update_fields=['stock'])
+            request.session['cart']={}
+            return render(request,'page.html',{'order':o,'mode':'thanks'})
+    return render(request,'page.html',{'mode':'checkout'})
+
 def advertise(request):
- if request.method=='POST':
-  try:
-   pl=AdPlacement.objects.get(pk=int(request.POST.get('placement')),active=True);AdRequest.objects.create(advertiser=request.POST.get('advertiser','').strip(),mobile=request.POST.get('mobile','').strip(),target=request.POST.get('target',''),image_url=request.POST.get('image_url',''),placement=pl,days=max(1,min(90,int(request.POST.get('days',7)))));messages.success(request,'درخواست ثبت شد و پس از بررسی مدیریت اطلاع داده می‌شود.');return redirect('advertise')
-  except (ValueError,AdPlacement.DoesNotExist):messages.error(request,'جایگاه معتبر نیست.')
- return render(request,'page.html',{'placements':AdPlacement.objects.filter(active=True),'mode':'advertise'})
+    gate=_require_shop_access(request)
+    if gate:return gate
+    if request.method=='POST':
+        try:
+            pl=AdPlacement.objects.get(pk=int(request.POST.get('placement')),active=True)
+            AdRequest.objects.create(advertiser=request.POST.get('advertiser','').strip(),mobile=request.POST.get('mobile','').strip(),target=request.POST.get('target',''),image_url=request.POST.get('image_url',''),placement=pl,days=max(1,min(90,int(request.POST.get('days',7)))))
+            messages.success(request,'درخواست ثبت شد و پس از بررسی مدیریت اطلاع داده می‌شود.')
+            return redirect('advertise')
+        except (ValueError,AdPlacement.DoesNotExist):
+            messages.error(request,'جایگاه معتبر نیست.')
+    return render(request,'page.html',{'placements':AdPlacement.objects.filter(active=True),'mode':'advertise'})
