@@ -1,6 +1,6 @@
 from django.shortcuts import render,get_object_or_404,redirect
 from django.contrib import messages
-from django.db import transaction
+from django.db import transaction, models
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
@@ -150,6 +150,9 @@ def checkout(request):
                 WalletTransaction.objects.create(wallet=wallet,kind='withdrawal',amount=o.total,direction='debit',order=o,description=f'پرداخت سفارش #{o.pk}')
                 o.payment_status='paid';o.stock_reserved=False;o.save(update_fields=['payment_status','stock_reserved'])
                 record_successful_sale(o)
+                if o.coupon_id:
+                    from .models import Coupon
+                    Coupon.objects.filter(pk=o.coupon_id).update(used_count=models.F('used_count')+1)
                 request.session['cart']={}
                 return render(request,'page.html',{'mode':'thanks','order':o})
             from .payment_views import start_payment
