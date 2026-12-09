@@ -142,8 +142,6 @@ def checkout(request):
                 n=int(c[str(p.pk)])
                 OrderLine.objects.create(order=o,product=p,vendor=p.vendor,product_name=p.title,unit_price=p.price,quantity=n)
                 p.stock-=n;p.save(update_fields=['stock'])
-            if coupon:
-                coupon.used_count+=1;coupon.save(update_fields=['used_count'])
             request.session['cart']={}
             from .payment_views import start_payment
             return start_payment(request,o)
