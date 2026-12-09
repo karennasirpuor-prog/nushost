@@ -1,7 +1,7 @@
 import requests
 from django.conf import settings
 from django.db import transaction
-from django.shortcuts import get_object_or_404,render
+from django.shortcuts import get_object_or_404,render,redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.http import HttpResponse
