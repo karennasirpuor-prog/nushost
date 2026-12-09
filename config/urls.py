@@ -11,6 +11,7 @@ urlpatterns=[
     path('auth/google/',mp.google_start,name='arn_google_start'),
     path('auth/google/callback/',mp.google_callback,name='arn_google_callback'),
     path('wallet/',mp.wallet_page,name='arn_wallet'),
+    path('admin/wallet/<int:user_id>/adjust/',mp.admin_wallet_adjust,name='arn_admin_wallet_adjust'),
     path('seller/',mp.seller_portal,name='arn_seller'),
     path('chat/',mp.chat_page,name='arn_chat'),
     path('chat/reply/<int:user_id>/',mp.admin_chat_reply,name='arn_chat_reply'),
