@@ -195,15 +195,20 @@ def order_track(request,order_id):
 @transaction.atomic
 def record_successful_sale(order):
     # Called only after gateway verification. Seller receives net after the 5% ARN fee.
-    for line in order.lines.select_related("vendor").all():
+    lines=list(order.lines.select_related("vendor").all())
+    original_total=sum(line.unit_price*line.quantity for line in lines)
+    discount_left=order.discount
+    for index,line in enumerate(lines):
         if not line.vendor_id:continue
         gross=line.unit_price*line.quantity
-        rate=line.vendor.commission_percent
-        fee=(gross*int(rate*100)+5000)//10000
-        net=gross-fee
+        discount_share=discount_left if index==len(lines)-1 else (order.discount*gross//original_total if original_total else 0)
+        discount_left=max(0,discount_left-discount_share)
+        sale_gross=max(0,gross-discount_share)
+        fee=(sale_gross*5+50)//100
+        net=sale_gross-fee
         wallet,_=Wallet.objects.select_for_update().get_or_create(user=line.vendor.user)
         if not WalletTransaction.objects.filter(wallet=wallet,order=order,kind="sale",description__contains=f"line:{line.pk}").exists():
             wallet.balance+=net;wallet.save(update_fields=["balance","updated"])
-            WalletTransaction.objects.create(wallet=wallet,kind="sale",amount=gross,direction="credit",gross_amount=gross,commission_amount=fee,order=order,description=f"فروش ناخالص محصول {line.product_name} · line:{line.pk}")
+            WalletTransaction.objects.create(wallet=wallet,kind="sale",amount=sale_gross,direction="credit",gross_amount=sale_gross,commission_amount=fee,order=order,description=f"فروش ناخالص محصول {line.product_name} · line:{line.pk}")
             if fee:
-                WalletTransaction.objects.create(wallet=wallet,kind="commission",amount=fee,direction="debit",gross_amount=gross,commission_amount=fee,order=order,description=f"کمیسیون ۵٪ ARN · line:{line.pk}")
+                WalletTransaction.objects.create(wallet=wallet,kind="commission",amount=fee,direction="debit",gross_amount=sale_gross,commission_amount=fee,order=order,description=f"کمیسیون ۵٪ ARN · line:{line.pk}")
