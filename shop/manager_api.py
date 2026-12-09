@@ -30,7 +30,7 @@ def _unsecret(value):
 def manager_api(request,resource):
     if not _auth(request):return JsonResponse({'error':'توکن مدیریت نامعتبر است.'},status=401)
     if resource=='dashboard' and request.method=='GET':
-        return JsonResponse({'products':Product.objects.count(),'orders':Order.objects.count(),'pending_orders':Order.objects.filter(status='new').count(),'pending_ads':AdRequest.objects.filter(status='pending').count(),'vendors_pending':Vendor.objects.filter(approved=False).count(),'revenue':Payment.objects.filter(status='paid').aggregate(v=Sum('amount_rial'))['v'] or 0})
+        return JsonResponse({'products':Product.objects.count(),'orders':Order.objects.count(),'pending_orders':Order.objects.filter(payment_status='pending').count(),'pending_ads':AdRequest.objects.filter(status='pending').count(),'vendors_pending':Vendor.objects.filter(approved=False).count(),'revenue':Payment.objects.filter(status='paid').aggregate(v=Sum('amount_rial'))['v'] or 0})
     if resource=='products':
         if request.method=='GET':
             return JsonResponse({'items':list(Product.objects.select_related('category','vendor').values('id','title','price','stock','active','category__title','vendor__store_name'))})
