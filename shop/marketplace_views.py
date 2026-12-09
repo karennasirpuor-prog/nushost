@@ -168,4 +168,6 @@ def record_successful_sale(order):
         wallet,_=Wallet.objects.select_for_update().get_or_create(user=line.vendor.user)
         if not WalletTransaction.objects.filter(wallet=wallet,order=order,kind="sale",description__contains=f"line:{line.pk}").exists():
             wallet.balance+=net;wallet.save(update_fields=["balance","updated"])
-            WalletTransaction.objects.create(wallet=wallet,kind="sale",amount=net,direction="credit",gross_amount=gross,commission_amount=fee,order=order,description=f"فروش محصول {line.product_name} · line:{line.pk}")
+            WalletTransaction.objects.create(wallet=wallet,kind="sale",amount=gross,direction="credit",gross_amount=gross,commission_amount=fee,order=order,description=f"فروش ناخالص محصول {line.product_name} · line:{line.pk}")
+            if fee:
+                WalletTransaction.objects.create(wallet=wallet,kind="commission",amount=fee,direction="debit",gross_amount=gross,commission_amount=fee,order=order,description=f"کمیسیون ۵٪ ARN · line:{line.pk}")
