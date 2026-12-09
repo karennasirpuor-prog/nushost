@@ -47,7 +47,7 @@ class Order(models.Model):
  PAYMENT=[('unpaid','پرداخت‌نشده'),('pending','در انتظار پرداخت'),('paid','پرداخت‌شده'),('failed','ناموفق'),('refunded','مستردشده')]
  user=models.ForeignKey(User,on_delete=models.SET_NULL,null=True,blank=True,related_name='arn_orders')
  name=models.CharField(max_length=120); mobile=models.CharField(max_length=20); address=models.TextField(); total=models.PositiveBigIntegerField(); discount=models.PositiveBigIntegerField(default=0)
- coupon=models.ForeignKey(Coupon,on_delete=models.SET_NULL,null=True,blank=True); status=models.CharField(max_length=20,choices=STATUS,default='new')
+ coupon=models.ForeignKey(Coupon,on_delete=models.SET_NULL,null=True,blank=True); status=models.CharField(max_length=20,choices=STATUS,default='making')
  payment_status=models.CharField(max_length=20,choices=PAYMENT,default='unpaid'); tracking_code=models.CharField(max_length=80,blank=True); stock_reserved=models.BooleanField(default=False); created=models.DateTimeField(auto_now_add=True)
 
 class OrderLine(models.Model):
