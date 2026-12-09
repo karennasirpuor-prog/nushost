@@ -1,5 +1,3 @@
 package ir.arn.smsgateway
 
-import okhttp3.MediaType.Companion.toMediaType
-
-internal fun String.toMediaType() = this.toMediaType()
+internal fun String.asMediaType() = okhttp3.MediaType.Companion.toMediaType(this)
