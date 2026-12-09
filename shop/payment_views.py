@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404,render,redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.http import HttpResponse
-from .models import Payment,Order,Product,StoreSetting
+from .models import Payment,Order,Product,StoreSetting,Coupon
 
 def _merchant():
     value=getattr(settings,'ZIBAL_MERCHANT','').strip()
@@ -81,5 +81,8 @@ def zibal_callback(request):
    payment.save(update_fields=['status','reference_id','raw_response','verified_at'])
    order.payment_status='paid';order.stock_reserved=False
    order.save(update_fields=['payment_status','stock_reserved'])
+   if order.coupon_id:
+    coupon=Coupon.objects.select_for_update().get(pk=order.coupon_id)
+    coupon.used_count+=1;coupon.save(update_fields=['used_count'])
  order.refresh_from_db()
  return render(request,'page.html',{'mode':'thanks','order':order})
