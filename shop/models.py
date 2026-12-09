@@ -43,7 +43,7 @@ class Coupon(models.Model):
   return min(total,self.amount or total*self.percent//100)
 
 class Order(models.Model):
- STATUS=[('new','جدید'),('preparing','درحال آماده‌سازی'),('sent','ارسال‌شده'),('delivered','تحویل‌شده'),('cancelled','لغوشده')]
+ STATUS=[('making','در حال ساخت'),('packing','در حال بسته‌بندی'),('shipping','در حال ارسال'),('arrived','به مقصد رسید'),('delivered','تحویل‌شده')]
  PAYMENT=[('unpaid','پرداخت‌نشده'),('pending','در انتظار پرداخت'),('paid','پرداخت‌شده'),('failed','ناموفق'),('refunded','مستردشده')]
  user=models.ForeignKey(User,on_delete=models.SET_NULL,null=True,blank=True,related_name='arn_orders')
  name=models.CharField(max_length=120); mobile=models.CharField(max_length=20); address=models.TextField(); total=models.PositiveBigIntegerField(); discount=models.PositiveBigIntegerField(default=0)
