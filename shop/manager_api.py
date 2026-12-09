@@ -49,9 +49,13 @@ def manager_api(request,resource):
         if request.method=='POST':
             d=_json(request)
             try:
-                o=Order.objects.get(pk=int(d['id']));o.status=d['status']
+                o=Order.objects.get(pk=int(d['id']));old_status=o.status;o.status=d['status']
                 if o.status not in dict(Order.STATUS):return JsonResponse({'error':'وضعیت نامعتبر است.'},status=400)
-                o.save(update_fields=['status']);return JsonResponse({'message':'وضعیت سفارش به‌روزرسانی شد.'})
+                o.save(update_fields=['status'])
+                if old_status!=o.status:
+                    from .marketplace_models import OrderStatusEvent
+                    OrderStatusEvent.objects.create(order=o,status=o.status,note='به‌روزرسانی از پنل مدیریت API')
+                return JsonResponse({'message':'وضعیت سفارش به‌روزرسانی شد.'})
             except Exception:return JsonResponse({'error':'سفارش پیدا نشد.'},status=404)
     if resource=='ads':
         if request.method=='GET':
