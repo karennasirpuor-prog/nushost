@@ -134,6 +134,18 @@ def checkout(request):
                 OrderLine.objects.create(order=o,product=p,vendor=p.vendor,product_name=p.title,unit_price=p.price,quantity=n)
                 p.stock-=n;p.save(update_fields=['stock'])
             request.session['cart']={}
+            if request.POST.get('payment_method')=='wallet':
+                from .marketplace_models import Wallet,WalletTransaction
+                from .marketplace_views import record_successful_sale
+                wallet,_=Wallet.objects.select_for_update().get_or_create(user=request.user)
+                if wallet.balance < o.total:
+                    messages.error(request,'موجودی کیف پول برای این سفارش کافی نیست.')
+                    return render(request,'page.html',{'mode':'checkout'})
+                wallet.balance-=o.total;wallet.save(update_fields=['balance','updated'])
+                WalletTransaction.objects.create(wallet=wallet,kind='withdrawal',amount=o.total,direction='debit',order=o,description=f'پرداخت سفارش #{o.pk}')
+                o.payment_status='paid';o.stock_reserved=False;o.save(update_fields=['payment_status','stock_reserved'])
+                record_successful_sale(o)
+                return render(request,'page.html',{'mode':'thanks','order':o})
             from .payment_views import start_payment
             return start_payment(request,o)
     return render(request,'page.html',{'mode':'checkout'})
