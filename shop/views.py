@@ -159,3 +159,12 @@ def advertise(request):
         except (ValueError,AdPlacement.DoesNotExist):
             messages.error(request,'جایگاه معتبر نیست.')
     return render(request,'page.html',{'placements':AdPlacement.objects.filter(active=True),'mode':'advertise'})
+
+
+def my_orders(request):
+    if not request.user.is_authenticated:
+        return redirect('login')
+    if not request.session.get('arn_rules_accepted'):
+        return redirect('rules')
+    orders=request.user.arn_orders.prefetch_related('lines').order_by('-created')
+    return render(request,'page.html',{'mode':'orders','orders':orders})
