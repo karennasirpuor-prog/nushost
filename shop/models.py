@@ -48,7 +48,7 @@ class Order(models.Model):
  user=models.ForeignKey(User,on_delete=models.SET_NULL,null=True,blank=True,related_name='arn_orders')
  name=models.CharField(max_length=120); mobile=models.CharField(max_length=20); address=models.TextField(); total=models.PositiveBigIntegerField(); discount=models.PositiveBigIntegerField(default=0)
  coupon=models.ForeignKey(Coupon,on_delete=models.SET_NULL,null=True,blank=True); status=models.CharField(max_length=20,choices=STATUS,default='new')
- payment_status=models.CharField(max_length=20,choices=PAYMENT,default='unpaid'); tracking_code=models.CharField(max_length=80,blank=True); created=models.DateTimeField(auto_now_add=True)
+ payment_status=models.CharField(max_length=20,choices=PAYMENT,default='unpaid'); tracking_code=models.CharField(max_length=80,blank=True); stock_reserved=models.BooleanField(default=False); created=models.DateTimeField(auto_now_add=True)
 
 class OrderLine(models.Model):
  order=models.ForeignKey(Order,on_delete=models.CASCADE,related_name='lines'); product=models.ForeignKey(Product,on_delete=models.SET_NULL,null=True,blank=True)
