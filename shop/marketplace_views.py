@@ -199,10 +199,10 @@ def record_successful_sale(order):
     original_total=sum(line.unit_price*line.quantity for line in lines)
     discount_left=order.discount
     for index,line in enumerate(lines):
-        if not line.vendor_id:continue
         gross=line.unit_price*line.quantity
         discount_share=discount_left if index==len(lines)-1 else (order.discount*gross//original_total if original_total else 0)
         discount_left=max(0,discount_left-discount_share)
+        if not line.vendor_id:continue
         sale_gross=max(0,gross-discount_share)
         fee=(sale_gross*5+50)//100
         net=sale_gross-fee
