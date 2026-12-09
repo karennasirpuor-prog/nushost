@@ -1,7 +1,8 @@
 from django.urls import path
 from shop import views
+from shop.manager_api_urls import urlpatterns as manager_api_urls
 
-urlpatterns=[
+urlpatterns=manager_api_urls+[
     path('',views.home,name='home'),
     path('register/',views.register,name='register'),
     path('login/',views.login_view,name='login'),
