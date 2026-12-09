@@ -31,6 +31,30 @@ class OrderAdmin(admin.ModelAdmin):
     list_display = ("id", "name", "mobile", "total", "status", "created")
     list_filter = ("status",)
     inlines = [LineInline]
+    actions = ("record_refund_after_gateway",)
+
+    @admin.action(description="ثبت استرداد پس از بازپرداخت وجه از درگاه و برگشت کمیسیون فروشنده")
+    def record_refund_after_gateway(self, request, queryset):
+        from django.db import transaction
+        from .marketplace_models import WalletTransaction
+        for order in queryset.filter(payment_status="paid"):
+            with transaction.atomic():
+                sales=WalletTransaction.objects.select_related("wallet").filter(order=order,kind="sale")
+                for sale in sales:
+                    line_key=sale.description.split("line:")[-1]
+                    if WalletTransaction.objects.filter(order=order,wallet=sale.wallet,kind="refund",description__contains="line:"+line_key).exists():
+                        continue
+                    fee=sale.commission_amount
+                    net=max(0,sale.amount-fee)
+                    wallet=sale.wallet
+                    wallet.balance-=net
+                    wallet.save(update_fields=["balance","updated"])
+                    WalletTransaction.objects.create(wallet=wallet,kind="refund",amount=net,direction="debit",order=order,description="برگشت سهم فروشنده پس از استرداد · line:"+line_key)
+                    if fee:
+                        WalletTransaction.objects.create(wallet=wallet,kind="commission",amount=fee,direction="credit",order=order,description="برگشت کمیسیون ARN پس از استرداد · line:"+line_key)
+                order.payment_status="refunded"
+                order.save(update_fields=["payment_status"])
+                order.payments.filter(status="paid").update(status="refunded")
 
 @admin.register(Vendor)
 class VendorAdmin(admin.ModelAdmin):
