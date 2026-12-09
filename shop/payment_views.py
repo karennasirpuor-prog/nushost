@@ -63,7 +63,7 @@ def zibal_callback(request):
   payment.status='failed';payment.raw_response={'callback':'not_success'};payment.save(update_fields=['status','raw_response'])
   order.payment_status='failed';order.save(update_fields=['payment_status']);_release_reserved(order)
   return render(request,'page.html',{'mode':'payment_error','message':'پرداخت تکمیل نشد.'})
- merchant=getattr(settings,'ZIBAL_MERCHANT','').strip()
+ merchant=_merchant()
  if not merchant:return HttpResponse('درگاه تنظیم نشده است.',status=503)
  try:
   res=requests.post(VERIFY_URL,json={'merchant':merchant,'trackId':int(track)},timeout=(5,20));res.raise_for_status();data=res.json()
