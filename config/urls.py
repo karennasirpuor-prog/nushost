@@ -1,4 +1,5 @@
 from django.urls import path, include
+from django.contrib import admin
 from shop import views
 from shop import marketplace_views as mp
 from shop.payment_views import zibal_callback
@@ -6,6 +7,7 @@ from shop.sms_api import next_message, message_result
 from shop.manager_api_urls import urlpatterns as manager_api_urls
 
 urlpatterns=[
+    path('admin/',admin.site.urls),
     path('auth/email/',mp.request_email_code,name='arn_email_login'),
     path('auth/email/verify/',mp.verify_email_code,name='arn_verify_email'),
     path('auth/google/',mp.google_start,name='arn_google_start'),
