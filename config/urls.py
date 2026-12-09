@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, include
 from shop import views
 from shop.payment_views import zibal_callback
 from shop.sms_api import next_message, message_result
@@ -21,4 +21,4 @@ urlpatterns=[
     path('payment/zibal/callback/',zibal_callback,name='zibal_callback'),
 ]
 # Keep the catch-all manager route last so it cannot shadow /products/, /cart/, etc.
-urlpatterns += manager_api_urls
+urlpatterns += [path('api/manager/', include(manager_api_urls))]
