@@ -19,9 +19,24 @@ class LineInline(admin.TabularInline):
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
+    def save_model(self, request, obj, form, change):
+        old_status = None
+        if change:
+            old_status = Order.objects.filter(pk=obj.pk).values_list("status", flat=True).first()
+        super().save_model(request, obj, form, change)
+        if old_status is not None and old_status != obj.status:
+            from .marketplace_models import OrderStatusEvent
+            OrderStatusEvent.objects.create(order=obj,status=obj.status,changed_by=request.user,note="تغییر وضعیت از پنل مدیریت")
+
     list_display = ("id", "name", "mobile", "total", "status", "created")
     list_filter = ("status",)
     inlines = [LineInline]
+
+@admin.register(Vendor)
+class VendorAdmin(admin.ModelAdmin):
+    list_display=("store_name","user","phone","approved","commission_percent","created")
+    list_filter=("approved",)
+    search_fields=("store_name","user__username","phone")
 
 @admin.register(AdPlacement)
 class PlacementAdmin(admin.ModelAdmin):
