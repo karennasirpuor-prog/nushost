@@ -1,6 +1,5 @@
 from django.contrib.auth.models import User
 from django.test import TestCase
-from django.urls import reverse
 from .models import Category, Product
 
 class StoreAccessFlowTests(TestCase):
@@ -23,7 +22,7 @@ class StoreAccessFlowTests(TestCase):
         self.assertEqual(self.client.get("/products/").status_code, 200)
 
     def test_login_requires_rules_again(self):
-        user = User.objects.create_user(username="customer", password="Arn-Test-Password-928!")
+        User.objects.create_user(username="customer", password="Arn-Test-Password-928!")
         self.client.post("/login/", {"username": "customer", "password": "Arn-Test-Password-928!"})
         self.assertRedirects(self.client.get("/products/"), "/rules/")
 
@@ -38,3 +37,7 @@ class StoreAccessFlowTests(TestCase):
         response = self.client.get("/products/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "محصول آزمایشی")
+
+    def test_manager_api_does_not_shadow_storefront(self):
+        response = self.client.get("/products/")
+        self.assertNotEqual(response.status_code, 401)
