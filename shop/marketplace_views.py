@@ -133,6 +133,20 @@ def seller_portal(request):
             vendor=Vendor.objects.create(user=request.user,store_name=name,phone=phone,description=request.POST.get("description",""))
             messages.success(request,"درخواست فروشندگی ثبت شد؛ پس از تأیید مدیریت می‌توانید محصول اضافه کنید.")
             return redirect("arn_seller")
+    if request.method=="POST" and vendor and vendor.approved and request.POST.get("action")=="delete_product":
+        product=get_object_or_404(Product,pk=request.POST.get("product_id"),vendor=vendor)
+        product.delete();messages.success(request,"محصول حذف شد.")
+    if request.method=="POST" and vendor and vendor.approved and request.POST.get("action")=="edit_product":
+        product=get_object_or_404(Product,pk=request.POST.get("product_id"),vendor=vendor)
+        try:
+            product.title=request.POST.get("title",product.title).strip()
+            product.description=request.POST.get("description",product.description)
+            product.price=int(request.POST.get("price",product.price))
+            product.stock=int(request.POST.get("stock",product.stock))
+            product.active=request.POST.get("active")=="on"
+            product.save()
+            messages.success(request,"محصول ویرایش شد.")
+        except Exception: messages.error(request,"اطلاعات ویرایش معتبر نیست.")
     if request.method=="POST" and vendor and vendor.approved and request.POST.get("action")=="add_product":
         try:
             cat=Category.objects.get(pk=int(request.POST.get("category")))
