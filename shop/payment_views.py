@@ -1,0 +1,68 @@
+import requests
+from django.conf import settings
+from django.db import transaction
+from django.shortcuts import get_object_or_404,render
+from django.urls import reverse
+from django.utils import timezone
+from django.http import HttpResponse
+from .models import Payment,Order,Product
+
+REQUEST_URL='https://gateway.zibal.ir/v1/request'
+VERIFY_URL='https://gateway.zibal.ir/v1/verify'
+def start_payment(request,order):
+ merchant=getattr(settings,'ZIBAL_MERCHANT','').strip()
+ if not merchant:
+  order.payment_status='failed';order.save(update_fields=['payment_status'])
+  return render(request,'page.html',{'mode':'payment_error','message':'درگاه زیبال در تنظیمات برنامه مدیریت وارد نشده است.'},status=503)
+ payment=Payment.objects.create(order=order,amount_rial=order.total*10,gateway='zibal')
+ payload={'merchant':merchant,'amount':payment.amount_rial,'callbackUrl':request.build_absolute_uri(reverse('zibal_callback')),'orderId':str(order.pk),'description':f'ARN order #{order.pk}','mobile':order.mobile}
+ try:
+  res=requests.post(REQUEST_URL,json=payload,timeout=(5,20));res.raise_for_status();data=res.json()
+ except (requests.RequestException,ValueError):
+  payment.status='failed';payment.save(update_fields=['status'])
+  order.payment_status='failed';order.save(update_fields=['payment_status'])
+  return render(request,'page.html',{'mode':'payment_error','message':'ارتباط با درگاه برقرار نشد.'},status=502)
+ if data.get('result')!=100 or not data.get('trackId'):
+  payment.status='failed';payment.raw_response={'result':data.get('result'),'message':data.get('message','')};payment.save(update_fields=['status','raw_response'])
+  order.payment_status='failed';order.save(update_fields=['payment_status'])
+  return render(request,'page.html',{'mode':'payment_error','message':'درگاه درخواست پرداخت را نپذیرفت. پذیرنده را بررسی کنید.'},status=502)
+ payment.authority=str(data['trackId']);payment.raw_response={'result':100};payment.save(update_fields=['authority','raw_response'])
+ order.payment_status='pending';order.save(update_fields=['payment_status'])
+ return redirect(f"https://gateway.zibal.ir/start/{payment.authority}")
+
+def zibal_callback(request):
+ track=str(request.GET.get('trackId','')).strip()
+ payment=get_object_or_404(Payment.objects.select_related('order'),authority=track,gateway='zibal')
+ order=payment.order
+ if payment.status=='paid' and order.payment_status=='paid':
+  return render(request,'page.html',{'mode':'thanks','order':order})
+ if request.GET.get('success')!='1':
+  payment.status='failed';payment.raw_response={'callback':'not_success'};payment.save(update_fields=['status','raw_response'])
+  order.payment_status='failed';order.save(update_fields=['payment_status'])
+  return render(request,'page.html',{'mode':'payment_error','message':'پرداخت تکمیل نشد.'})
+ merchant=getattr(settings,'ZIBAL_MERCHANT','').strip()
+ if not merchant:return HttpResponse('درگاه تنظیم نشده است.',status=503)
+ try:
+  res=requests.post(VERIFY_URL,json={'merchant':merchant,'trackId':int(track)},timeout=(5,20));res.raise_for_status();data=res.json()
+ except (requests.RequestException,ValueError):return HttpResponse('تأیید پرداخت موقتاً ممکن نیست؛ دوباره تلاش کنید.',status=502)
+ if data.get('result')!=100 or int(data.get('amount') or 0)!=payment.amount_rial:
+  payment.status='failed';payment.raw_response={'result':data.get('result'),'amount':data.get('amount')};payment.save(update_fields=['status','raw_response'])
+  order.payment_status='failed';order.save(update_fields=['payment_status'])
+  return render(request,'page.html',{'mode':'payment_error','message':'تأیید پرداخت یا تطبیق مبلغ ناموفق بود.'},status=400)
+ with transaction.atomic():
+  payment=Payment.objects.select_for_update().get(pk=payment.pk)
+  order=Order.objects.select_for_update().get(pk=order.pk)
+  if payment.status!='paid':
+   payment.status='paid';payment.reference_id=str(data.get('refNumber') or data.get('referenceNumber') or '')
+   payment.raw_response={'result':100,'amount':data.get('amount')};payment.verified_at=timezone.now()
+   payment.save(update_fields=['status','reference_id','raw_response','verified_at'])
+   order.payment_status='paid';order.save(update_fields=['payment_status'])
+   for line in order.lines.select_related('product').all():
+    if line.product_id:
+     p=Product.objects.select_for_update().get(pk=line.product_id)
+     if p.stock>=line.quantity:
+      p.stock-=line.quantity;p.save(update_fields=['stock'])
+     else:
+      order.status='preparing';order.save(update_fields=['status'])
+ order.refresh_from_db()
+ return render(request,'page.html',{'mode':'thanks','order':order})
