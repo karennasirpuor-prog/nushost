@@ -55,7 +55,7 @@ class GatewayService : Service() {
     }
     private fun report(id: Long, status: String, error: String) {
         val json = JSONObject().put("id", id).put("status", status).put("error", error)
-        val body = json.toString().toRequestBody("application/json".toMediaType())
+        val body = json.toString().toRequestBody("application/json".asMediaType())
         val request = Request.Builder().url("$baseUrl/api/sms/result/").header("Authorization", "Bearer $token").post(body).build()
         client.newCall(request).execute().close()
     }
