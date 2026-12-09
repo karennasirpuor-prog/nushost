@@ -43,7 +43,7 @@ class Coupon(models.Model):
   return min(total,self.amount or total*self.percent//100)
 
 class Order(models.Model):
- STATUS=[('new','جدید'),('preparing','درحال آماده‌سازی'),('sent','ارسال‌شده'),('delivered','تحویل‌شده'),('cancelled','لغوشده')]
+ STATUS=[('making','در حال ساخت'),('packing','در حال بسته‌بندی'),('shipping','در حال ارسال'),('arrived','به مقصد رسیده'),('delivered','تحویل‌شده')]
  PAYMENT=[('unpaid','پرداخت‌نشده'),('pending','در انتظار پرداخت'),('paid','پرداخت‌شده'),('failed','ناموفق'),('refunded','مستردشده')]
  user=models.ForeignKey(User,on_delete=models.SET_NULL,null=True,blank=True,related_name='arn_orders')
  name=models.CharField(max_length=120); mobile=models.CharField(max_length=20); address=models.TextField(); total=models.PositiveBigIntegerField(); discount=models.PositiveBigIntegerField(default=0)
@@ -81,3 +81,24 @@ class StoreSetting(models.Model):
 
 # Register SMS queue model with Django's model discovery.
 from .sms_models import SmsMessage
+
+
+class Wallet(models.Model):
+    user=models.OneToOneField(User,on_delete=models.CASCADE,related_name='arn_wallet')
+    balance=models.PositiveBigIntegerField(default=0)
+    updated=models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return f"کیف پول {self.user.username}"
+
+class WalletTransaction(models.Model):
+    KIND=[('credit','واریز'),('debit','برداشت'),('commission','کارمزد ARN'),('refund','بازگشت وجه')]
+    wallet=models.ForeignKey(Wallet,on_delete=models.PROTECT,related_name='transactions')
+    order=models.ForeignKey(Order,on_delete=models.SET_NULL,null=True,blank=True,related_name='wallet_transactions')
+    kind=models.CharField(max_length=20,choices=KIND)
+    amount=models.PositiveBigIntegerField()
+    description=models.CharField(max_length=240,blank=True)
+    created=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering=['-created']
+    def __str__(self):
+        return f"{self.wallet.user.username} · {self.get_kind_display()} · {self.amount}"
