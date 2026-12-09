@@ -9,10 +9,7 @@ from django.views.decorators.http import require_http_methods
 from .models import Category,Product,Order,OrderLine,AdPlacement,AdRequest
 
 def home(request):
-    if not request.user.is_authenticated:
-        return redirect('register')
-    if not request.session.get('arn_rules_accepted'):
-        return redirect('rules')
+    # Storefront browsing is public; authentication is required only at checkout.
     return redirect('products')
 
 @require_http_methods(['GET','POST'])
@@ -77,8 +74,6 @@ def _require_shop_access(request):
     return None
 
 def products(request):
-    gate=_require_shop_access(request)
-    if gate:return gate
     qs=Product.objects.filter(active=True)
     q=request.GET.get('q','').strip()
     cat=request.GET.get('category','')
@@ -87,13 +82,9 @@ def products(request):
     return render(request,'page.html',{'heading':'محصولات ARN','products':qs,'categories':Category.objects.filter(active=True),'mode':'products'})
 
 def detail(request,slug):
-    gate=_require_shop_access(request)
-    if gate:return gate
     return render(request,'page.html',{'product':get_object_or_404(Product,slug=slug,active=True),'mode':'detail'})
 
 def cart(request):
-    gate=_require_shop_access(request)
-    if gate:return gate
     items=[];total=0
     for key,qty in request.session.get('cart',{}).items():
         p=Product.objects.filter(pk=key,active=True).first()
@@ -101,8 +92,6 @@ def cart(request):
     return render(request,'page.html',{'items':items,'total':total,'mode':'cart'})
 
 def add(request,pk):
-    gate=_require_shop_access(request)
-    if gate:return gate
     if request.method=='POST':
         p=get_object_or_404(Product,pk=pk,active=True)
         c=request.session.get('cart',{})
