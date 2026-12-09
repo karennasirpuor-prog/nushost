@@ -127,6 +127,8 @@ def checkout(request):
                     messages.error(request,'کد تخفیف قابل استفاده نیست.')
                     return render(request,'page.html',{'mode':'checkout'})
             o=Order.objects.create(user=request.user,name=name,mobile=mobile,address=address,total=total-discount,discount=discount,coupon=coupon,stock_reserved=True)
+            from .marketplace_models import OrderStatusEvent
+            OrderStatusEvent.objects.create(order=o,status=o.status,changed_by=request.user,note='سفارش ثبت شد.')
             for p in ps:
                 n=int(c[str(p.pk)])
                 OrderLine.objects.create(order=o,product=p,vendor=p.vendor,product_name=p.title,unit_price=p.price,quantity=n)
