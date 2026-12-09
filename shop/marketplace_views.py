@@ -112,7 +112,7 @@ def wallet_page(request):
                     WalletTransaction.objects.create(wallet=wallet,kind='adjustment',amount=amount,direction=direction,description='اصلاح موجودی توسط مدیریت')
                 messages.success(request,'تراکنش مدیریتی ثبت شد.')
             except Exception: messages.error(request,'اطلاعات نامعتبر است یا موجودی کافی نیست.')
-        return render(request,'marketplace.html',{'mode':'wallet_admin','wallets':Wallet.objects.select_related('user').all()[:300]})
+        return render(request,'marketplace.html',{'mode':'wallet_admin','wallets':Wallet.objects.select_related('user').all()[:300],'users':User.objects.all()[:500]})
     wallet,_=Wallet.objects.get_or_create(user=request.user)
     return render(request,'marketplace.html',{'mode':'wallet','wallet':wallet,'transactions':wallet.transactions.select_related('order')[:100]})
 
