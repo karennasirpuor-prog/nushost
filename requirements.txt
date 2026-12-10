@@ -1,6 +1,7 @@
 Django>=5.1,<6.0
 python-dotenv>=1.0,<2.0
 requests>=2.31,<3.0
+PySide6>=6.7,<7.0
 cryptography>=42,<46
 gunicorn>=22,<24
 whitenoise>=6.7,<7
