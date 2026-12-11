@@ -27,12 +27,13 @@ urlpatterns=[
     path('logout/',views.logout_view,name='logout'),
     path('rules/',views.rules,name='rules'),
     path('products/',views.products,name='products'),
-    path('product/<slug:slug>/',views.detail,name='detail'),
+    # <str:slug> accepts Persian Unicode slugs; Django's <slug:slug> is ASCII-only.
+    path('product/<str:slug>/',views.detail,name='detail'),
     path('cart/',views.cart,name='cart'),
     path('add/<int:pk>/',views.add,name='add'),
     path('checkout/',views.checkout,name='checkout'),
     path('advertise/',views.advertise,name='advertise'),
     path('payment/zibal/callback/',zibal_callback,name='zibal_callback'),
 ]
-# Keep the catch-all manager route last so it cannot shadow /products/, /cart/, etc.
+# Keep the catch-all manager route last so it cannot shadow storefront URLs.
 urlpatterns += [path('api/manager/', include(manager_api_urls))]
