@@ -1,6 +1,6 @@
 from django.shortcuts import render,get_object_or_404,redirect
 from django.contrib import messages
-from django.db import transaction
+from django.db import transaction, models
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
@@ -9,10 +9,7 @@ from django.views.decorators.http import require_http_methods
 from .models import Category,Product,Order,OrderLine,AdPlacement,AdRequest
 
 def home(request):
-    if not request.user.is_authenticated:
-        return redirect('register')
-    if not request.session.get('arn_rules_accepted'):
-        return redirect('rules')
+    # Storefront browsing is public; authentication is required only at checkout.
     return redirect('products')
 
 @require_http_methods(['GET','POST'])
@@ -77,8 +74,6 @@ def _require_shop_access(request):
     return None
 
 def products(request):
-    gate=_require_shop_access(request)
-    if gate:return gate
     qs=Product.objects.filter(active=True)
     q=request.GET.get('q','').strip()
     cat=request.GET.get('category','')
@@ -87,13 +82,9 @@ def products(request):
     return render(request,'page.html',{'heading':'محصولات ARN','products':qs,'categories':Category.objects.filter(active=True),'mode':'products'})
 
 def detail(request,slug):
-    gate=_require_shop_access(request)
-    if gate:return gate
     return render(request,'page.html',{'product':get_object_or_404(Product,slug=slug,active=True),'mode':'detail'})
 
 def cart(request):
-    gate=_require_shop_access(request)
-    if gate:return gate
     items=[];total=0
     for key,qty in request.session.get('cart',{}).items():
         p=Product.objects.filter(pk=key,active=True).first()
@@ -101,8 +92,6 @@ def cart(request):
     return render(request,'page.html',{'items':items,'total':total,'mode':'cart'})
 
 def add(request,pk):
-    gate=_require_shop_access(request)
-    if gate:return gate
     if request.method=='POST':
         p=get_object_or_404(Product,pk=pk,active=True)
         c=request.session.get('cart',{})
@@ -137,14 +126,39 @@ def checkout(request):
                 if not discount:
                     messages.error(request,'کد تخفیف قابل استفاده نیست.')
                     return render(request,'page.html',{'mode':'checkout'})
+            if request.POST.get('payment_method')=='wallet':
+                from .marketplace_models import Wallet
+                buyer_wallet,_=Wallet.objects.select_for_update().get_or_create(user=request.user)
+                if buyer_wallet.balance < total-discount:
+                    messages.error(request,'موجودی کیف پول کافی نیست؛ ابتدا موجودی را از مدیریت دریافت کنید.')
+                    return render(request,'page.html',{'mode':'checkout'})
             o=Order.objects.create(user=request.user,name=name,mobile=mobile,address=address,total=total-discount,discount=discount,coupon=coupon,stock_reserved=True)
+            from .marketplace_models import OrderStatusEvent
+            OrderStatusEvent.objects.create(order=o,status=o.status,changed_by=request.user,note='سفارش ثبت شد.')
             for p in ps:
                 n=int(c[str(p.pk)])
                 OrderLine.objects.create(order=o,product=p,vendor=p.vendor,product_name=p.title,unit_price=p.price,quantity=n)
                 p.stock-=n;p.save(update_fields=['stock'])
-            request.session['cart']={}
+            if request.POST.get('payment_method')=='wallet':
+                from .marketplace_models import Wallet,WalletTransaction
+                from .marketplace_views import record_successful_sale
+                wallet,_=Wallet.objects.select_for_update().get_or_create(user=request.user)
+                if wallet.balance < o.total:
+                    messages.error(request,'موجودی کیف پول برای این سفارش کافی نیست.')
+                    return render(request,'page.html',{'mode':'checkout'})
+                wallet.balance-=o.total;wallet.save(update_fields=['balance','updated'])
+                WalletTransaction.objects.create(wallet=wallet,kind='withdrawal',amount=o.total,direction='debit',order=o,description=f'پرداخت سفارش #{o.pk}')
+                o.payment_status='paid';o.stock_reserved=False;o.save(update_fields=['payment_status','stock_reserved'])
+                record_successful_sale(o)
+                if o.coupon_id:
+                    from .models import Coupon
+                    Coupon.objects.filter(pk=o.coupon_id).update(used_count=models.F('used_count')+1)
+                request.session['cart']={}
+                return render(request,'page.html',{'mode':'thanks','order':o})
             from .payment_views import start_payment
-            return start_payment(request,o)
+            response=start_payment(request,o)
+            if response.status_code in (301,302):request.session['cart']={}
+            return response
     return render(request,'page.html',{'mode':'checkout'})
 
 def advertise(request):

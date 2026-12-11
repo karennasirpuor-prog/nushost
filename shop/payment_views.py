@@ -81,6 +81,8 @@ def zibal_callback(request):
    payment.save(update_fields=['status','reference_id','raw_response','verified_at'])
    order.payment_status='paid';order.stock_reserved=False
    order.save(update_fields=['payment_status','stock_reserved'])
+   from .marketplace_views import record_successful_sale
+   record_successful_sale(order)
    if order.coupon_id:
     coupon=Coupon.objects.select_for_update().get(pk=order.coupon_id)
     coupon.used_count+=1;coupon.save(update_fields=['used_count'])

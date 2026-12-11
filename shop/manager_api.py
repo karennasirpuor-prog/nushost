@@ -30,7 +30,7 @@ def _unsecret(value):
 def manager_api(request,resource):
     if not _auth(request):return JsonResponse({'error':'توکن مدیریت نامعتبر است.'},status=401)
     if resource=='dashboard' and request.method=='GET':
-        return JsonResponse({'products':Product.objects.count(),'orders':Order.objects.count(),'pending_orders':Order.objects.filter(status='new').count(),'pending_ads':AdRequest.objects.filter(status='pending').count(),'vendors_pending':Vendor.objects.filter(approved=False).count(),'revenue':Payment.objects.filter(status='paid').aggregate(v=Sum('amount_rial'))['v'] or 0})
+        return JsonResponse({'products':Product.objects.count(),'orders':Order.objects.count(),'pending_orders':Order.objects.filter(payment_status='pending').count(),'pending_ads':AdRequest.objects.filter(status='pending').count(),'vendors_pending':Vendor.objects.filter(approved=False).count(),'revenue':Payment.objects.filter(status='paid').aggregate(v=Sum('amount_rial'))['v'] or 0})
     if resource=='products':
         if request.method=='GET':
             return JsonResponse({'items':list(Product.objects.select_related('category','vendor').values('id','title','price','stock','active','category__title','vendor__store_name'))})
@@ -49,9 +49,13 @@ def manager_api(request,resource):
         if request.method=='POST':
             d=_json(request)
             try:
-                o=Order.objects.get(pk=int(d['id']));o.status=d['status']
+                o=Order.objects.get(pk=int(d['id']));old_status=o.status;o.status=d['status']
                 if o.status not in dict(Order.STATUS):return JsonResponse({'error':'وضعیت نامعتبر است.'},status=400)
-                o.save(update_fields=['status']);return JsonResponse({'message':'وضعیت سفارش به‌روزرسانی شد.'})
+                o.save(update_fields=['status'])
+                if old_status!=o.status:
+                    from .marketplace_models import OrderStatusEvent
+                    OrderStatusEvent.objects.create(order=o,status=o.status,note='به‌روزرسانی از پنل مدیریت API')
+                return JsonResponse({'message':'وضعیت سفارش به‌روزرسانی شد.'})
             except Exception:return JsonResponse({'error':'سفارش پیدا نشد.'},status=404)
     if resource=='ads':
         if request.method=='GET':
